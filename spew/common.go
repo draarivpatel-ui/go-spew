@@ -89,6 +89,7 @@ func handleMethods(cs *ConfigState, w io.Writer, v reflect.Value) (handled bool)
 	// to enforce visibility rules.  We use unsafe, when it's available,
 	// to bypass these restrictions since this package does not mutate the
 	// values.
+	addressable := v.CanAddr()
 	if !v.CanInterface() {
 		if UnsafeDisabled {
 			return false
@@ -103,13 +104,16 @@ func handleMethods(cs *ConfigState, w io.Writer, v reflect.Value) (handled bool)
 	// mutate the value, however, types which choose to satisify an error or
 	// Stringer interface with a pointer receiver should not be mutating their
 	// state inside these interface methods.
-	if !cs.DisablePointerMethods && !UnsafeDisabled && !v.CanAddr() {
-		v = unsafeReflectValue(v)
+	//
+	// A value which is not addressable is copied to a new variable first.  Its
+	// internal pointer cannot be used as its address, because for pointer-shaped
+	// types such as maps, chans, and funcs it is the value itself.
+	if !addressable && (v.CanAddr() || !cs.DisablePointerMethods && !UnsafeDisabled) {
+		pv := reflect.New(v.Type())
+		pv.Elem().Set(v)
+		v = pv.Elem()
 	}
-	// Calling Addr on a non-addressable value that was made addressable by
-	// unsafeReflectValue produces an invalid pointer for map, slice, and func
-	// kinds. Call their methods on the value itself instead.
-	if v.CanAddr() && v.Kind() != reflect.Map && v.Kind() != reflect.Slice && v.Kind() != reflect.Func {
+	if v.CanAddr() {
 		v = v.Addr()
 	}
 
